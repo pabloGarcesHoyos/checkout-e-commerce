@@ -60,10 +60,10 @@ describe('SummaryBackdrop', () => {
   it('renders the amount breakdown and total', () => {
     renderWithStore(<SummaryBackdrop />, preloadedState);
 
-    expect(screen.getByText('$99.99')).toBeInTheDocument();
-    expect(screen.getByText('$5.00')).toBeInTheDocument();
-    expect(screen.getByText('$8.00')).toBeInTheDocument();
-    expect(screen.getByText('$112.99')).toBeInTheDocument();
+    expect(screen.getByText('COP 99.99')).toBeInTheDocument();
+    expect(screen.getByText('COP 5,000')).toBeInTheDocument();
+    expect(screen.getByText('COP 8')).toBeInTheDocument();
+    expect(screen.getByText('COP 5,107.99')).toBeInTheDocument();
   });
 
   it('returns to the form when back is clicked', async () => {

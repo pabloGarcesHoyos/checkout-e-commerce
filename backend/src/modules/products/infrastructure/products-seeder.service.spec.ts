@@ -11,8 +11,8 @@ import {
  * in USD-like magnitude (e.g. priceCents: 9999, "$99.99") and every seeded
  * product's total fell under 117 COP once actually submitted to the real
  * gateway sandbox - no unit test caught it because nothing in the suite
- * depended on real-world price scale (see README "Real bugs found during
- * live QA", #3). This guards against that regressing silently again.
+ * depended on real-world price scale. This guards against that regressing
+ * silently again.
  */
 const GATEWAY_MINIMUM_TRANSACTION_CENTS = 150_000;
 

@@ -1,1 +1,1 @@
-export const BASE_FEE_CENTS = 500;
+export const BASE_FEE_CENTS = 500_000;

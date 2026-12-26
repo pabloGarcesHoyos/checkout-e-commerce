@@ -39,7 +39,7 @@ describe('CreateDeliveryUseCase', () => {
 
     expect(result.isOk).toBe(true);
     if (result.isOk) {
-      expect(result.value.deliveryFeeCents).toBe(800);
+      expect(result.value.deliveryFeeCents).toBe(800_000);
     }
     expect(deliveryRepository.save).toHaveBeenCalledTimes(1);
   });

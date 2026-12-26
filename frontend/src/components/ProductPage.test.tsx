@@ -25,7 +25,7 @@ describe('ProductPage', () => {
     renderWithStore(<ProductPage />);
 
     expect(await screen.findByText('Wireless Keyboard')).toBeInTheDocument();
-    expect(screen.getByText('$99.99')).toBeInTheDocument();
+    expect(screen.getByText('COP 99.99')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Buy now' })).toBeEnabled();
   });
 

@@ -1,4 +1,5 @@
 import { CreateTransactionUseCase } from './create-transaction.use-case';
+import { BASE_FEE_CENTS } from '../domain/fees';
 import { ITransactionRepository } from '../domain/transaction.repository';
 import { Product } from '../../products/domain/product';
 import { IProductRepository } from '../../products/domain/product.repository';
@@ -44,12 +45,14 @@ const buildDelivery = (): Delivery =>
 
 const buildUseCase = (overrides?: { stock?: number }) => {
   const transactionRepository: ITransactionRepository = {
+    updateIfPending: jest.fn().mockResolvedValue(true),
     save: jest.fn().mockResolvedValue(undefined),
     findById: jest.fn(),
     findByReference: jest.fn(),
     existsByReference: jest.fn().mockResolvedValue(false),
   };
   const productRepository: IProductRepository = {
+    decrementStock: jest.fn().mockResolvedValue(true),
     findAll: jest.fn(),
     findById: jest.fn().mockResolvedValue(buildProduct(overrides?.stock ?? 5)),
     save: jest.fn(),
@@ -93,7 +96,7 @@ describe('CreateTransactionUseCase', () => {
 
     expect(result.isOk).toBe(true);
     if (result.isOk) {
-      expect(result.value.totalCents).toBe(9999 + 500 + 800);
+      expect(result.value.totalCents).toBe(9999 + BASE_FEE_CENTS + 800);
       expect(result.value.status).toBe('PENDING');
     }
     expect(transactionRepository.save).toHaveBeenCalledTimes(1);

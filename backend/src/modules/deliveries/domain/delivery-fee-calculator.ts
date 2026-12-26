@@ -1,9 +1,9 @@
-export const DEFAULT_FEE_CENTS = 1200;
+export const DEFAULT_FEE_CENTS = 1_200_000;
 
 export const REGION_FEE_CENTS: Record<string, number> = {
-  bogota: 800,
-  antioquia: 1000,
-  valle: 1500,
+  bogota: 800_000,
+  antioquia: 1_000_000,
+  valle: 1_500_000,
 };
 
 export const calculateDeliveryFeeCents = (region: string): number => {
