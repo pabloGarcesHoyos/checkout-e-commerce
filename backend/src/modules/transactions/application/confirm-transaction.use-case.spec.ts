@@ -39,6 +39,7 @@ const buildCustomer = (): Customer =>
 
 const buildUseCase = () => {
   const transactionRepository: ITransactionRepository = {
+    updateIfPending: jest.fn().mockResolvedValue(true),
     save: jest.fn().mockResolvedValue(undefined),
     findById: jest.fn().mockResolvedValue(buildTransaction()),
     findByReference: jest.fn(),
@@ -58,6 +59,7 @@ const buildUseCase = () => {
     getTransactionStatus: jest.fn(),
   };
   const productRepository: IProductRepository = {
+    decrementStock: jest.fn().mockResolvedValue(true),
     findAll: jest.fn(),
     findById: jest.fn().mockResolvedValue(null),
     save: jest.fn(),
@@ -110,7 +112,7 @@ describe('ConfirmTransactionUseCase', () => {
         cardToken: 'tok_test',
       }),
     );
-    expect(transactionRepository.save).toHaveBeenCalledTimes(1);
+    expect(transactionRepository.updateIfPending).toHaveBeenCalledTimes(1);
   });
 
   it('returns TRANSACTION_NOT_FOUND when the transaction does not exist', async () => {
@@ -171,12 +173,14 @@ describe('ConfirmTransactionUseCase', () => {
       get: jest.fn().mockReturnValue(undefined),
     } as unknown as ConfigService;
     const transactionRepository: ITransactionRepository = {
+      updateIfPending: jest.fn().mockResolvedValue(true),
       findById: jest.fn().mockResolvedValue(buildTransaction()),
       save: jest.fn(),
       findByReference: jest.fn(),
       existsByReference: jest.fn(),
     };
     const productRepository: IProductRepository = {
+      decrementStock: jest.fn().mockResolvedValue(true),
       findAll: jest.fn(),
       findById: jest.fn().mockResolvedValue(null),
       save: jest.fn(),
@@ -231,6 +235,6 @@ describe('ConfirmTransactionUseCase', () => {
     if (result.isErr) {
       expect(result.error.code).toBe('GATEWAY_ERROR');
     }
-    expect(transactionRepository.save).not.toHaveBeenCalled();
+    expect(transactionRepository.updateIfPending).not.toHaveBeenCalled();
   });
 });

@@ -7,6 +7,9 @@ import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { PAYMENT_GATEWAY } from '../src/modules/payments/domain/payment-gateway.port';
 import { GatewayTransactionStatus } from '../src/modules/payments/domain/gateway-transaction-status';
+import { PRODUCT_REPOSITORY } from '../src/modules/products/domain/product.repository';
+import type { IProductRepository } from '../src/modules/products/domain/product.repository';
+import { BASE_FEE_CENTS } from '../src/modules/transactions/domain/fees';
 import { ok } from '../src/shared/domain/result';
 
 process.env.NODE_ENV = 'test';
@@ -87,7 +90,9 @@ describe('Checkout transaction flow (e2e)', () => {
         transform: true,
       }),
     );
-    await app.init();
+    /* Listening once avoids supertest opening and closing a server per request,
+     * which resets connections when several requests run in parallel. */
+    await app.listen(0);
   });
 
   afterAll(async () => {
@@ -121,6 +126,22 @@ describe('Checkout transaction flow (e2e)', () => {
       .expect(200);
     expect(Array.isArray(response.body)).toBe(true);
     expect(response.body.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('keeps the catalog order after a product is updated', async () => {
+    const names = async () => {
+      const response = await request(app.getHttpServer()).get('/products');
+      return (response.body as Array<{ name: string }>).map(({ name }) => name);
+    };
+    const before = await names();
+
+    await app
+      .get<IProductRepository>(PRODUCT_REPOSITORY, { strict: false })
+      .decrementStock(
+        (await request(app.getHttpServer()).get('/products')).body[0].id,
+      );
+
+    expect(await names()).toEqual(before);
   });
 
   it('rejects transaction creation for a non-existent product', async () => {
@@ -160,7 +181,9 @@ describe('Checkout transaction flow (e2e)', () => {
     expect(createResponse.body.status).toBe('PENDING');
     expect(createResponse.body.reference).toMatch(/^TX-/);
     expect(createResponse.body.totalCents).toBe(
-      product.priceCents + 500 + deliveryResponse.body.deliveryFeeCents,
+      product.priceCents +
+        BASE_FEE_CENTS +
+        deliveryResponse.body.deliveryFeeCents,
     );
 
     const confirmResponse = await request(app.getHttpServer())
@@ -245,6 +268,131 @@ describe('Checkout transaction flow (e2e)', () => {
       .get(`/transactions/${createResponse.body.id}`)
       .expect(200);
     expect(transactionResponse.body.status).toBe('APPROVED');
+  });
+
+  const createTransactionFor = async (productId: string) => {
+    const customerResponse = await createCustomer().expect(201);
+    const deliveryResponse = await createDelivery(
+      customerResponse.body.id,
+    ).expect(201);
+    const response = await request(app.getHttpServer())
+      .post('/transactions')
+      .send({
+        productId,
+        customerId: customerResponse.body.id,
+        deliveryId: deliveryResponse.body.id,
+      })
+      .expect(201);
+    return response.body as { id: string; reference: string };
+  };
+
+  it('decrements stock once when the same event arrives several times at once', async () => {
+    const products = await request(app.getHttpServer()).get('/products');
+    const product = products.body[2];
+    const transaction = await createTransactionFor(product.id);
+    const event = signWebhook(
+      {
+        transaction: {
+          id: 'gw-e2e-concurrent',
+          reference: transaction.reference,
+          status: 'APPROVED',
+        },
+      },
+      Date.now(),
+    );
+
+    await Promise.all(
+      Array.from({ length: 8 }, () =>
+        request(app.getHttpServer())
+          .post('/webhooks/payment-gateway')
+          .send(event)
+          .expect(201),
+      ),
+    );
+
+    const after = await request(app.getHttpServer()).get(
+      `/products/${product.id}`,
+    );
+    expect(after.body.stock).toBe(product.stock - 1);
+  });
+
+  it('does not lose a decrement when two different purchases are approved at once', async () => {
+    const products = await request(app.getHttpServer()).get('/products');
+    const product = products.body[3];
+    const transactions = [
+      await createTransactionFor(product.id),
+      await createTransactionFor(product.id),
+      await createTransactionFor(product.id),
+    ];
+
+    await Promise.all(
+      transactions.map((transaction, index) =>
+        request(app.getHttpServer())
+          .post('/webhooks/payment-gateway')
+          .send(
+            signWebhook(
+              {
+                transaction: {
+                  id: `gw-e2e-parallel-${index}`,
+                  reference: transaction.reference,
+                  status: 'APPROVED',
+                },
+              },
+              Date.now(),
+            ),
+          )
+          .expect(201),
+      ),
+    );
+
+    const after = await request(app.getHttpServer()).get(
+      `/products/${product.id}`,
+    );
+    expect(after.body.stock).toBe(product.stock - transactions.length);
+  });
+
+  it('accepts an event with extra fields and verifies the signature over them', async () => {
+    const products = await request(app.getHttpServer()).get('/products');
+    const transaction = await createTransactionFor(products.body[4].id);
+    const timestamp = Date.now();
+    const amount = 40_000_000;
+    const checksum = createHash('sha256')
+      .update(
+        `gw-e2e-extraAPPROVED${amount}${timestamp}${process.env.PAYMENT_GATEWAY_EVENTS_SECRET}`,
+      )
+      .digest('hex');
+
+    await request(app.getHttpServer())
+      .post('/webhooks/payment-gateway')
+      .send({
+        event: 'transaction.updated',
+        environment: 'test',
+        data: {
+          transaction: {
+            id: 'gw-e2e-extra',
+            reference: transaction.reference,
+            status: 'APPROVED',
+            amount_in_cents: amount,
+          },
+        },
+        timestamp,
+        signature: {
+          properties: [
+            'transaction.id',
+            'transaction.status',
+            'transaction.amount_in_cents',
+          ],
+          checksum,
+        },
+      })
+      .expect(201);
+  });
+
+  it('rejects a webhook body without the required fields', async () => {
+    await request(app.getHttpServer())
+      .post('/webhooks/payment-gateway')
+      .send({ event: 'transaction.updated' })
+      .expect(400);
   });
 
   /**

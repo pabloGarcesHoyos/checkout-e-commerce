@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { MoreThan, Repository } from 'typeorm';
 import { Product } from '../domain/product';
 import { IProductRepository } from '../domain/product.repository';
 import { ProductOrmEntity } from './product.orm-entity';
@@ -18,7 +18,8 @@ export class TypeOrmProductRepository implements IProductRepository {
 
   async findAll(): Promise<Product[]> {
     const entities = await this.repository.find({
-      order: { createdAt: 'ASC' },
+      /* Seeded rows share created_at; name keeps the order stable. */
+      order: { createdAt: 'ASC', name: 'ASC' },
     });
     return entities.map((entity) => ProductMapper.toDomain(entity));
   }
@@ -30,5 +31,14 @@ export class TypeOrmProductRepository implements IProductRepository {
 
   async save(product: Product): Promise<void> {
     await this.repository.save(ProductMapper.toOrm(product));
+  }
+
+  async decrementStock(id: string): Promise<boolean> {
+    const result = await this.repository.decrement(
+      { id, stock: MoreThan(0) },
+      'stock',
+      1,
+    );
+    return result.affected === 1;
   }
 }

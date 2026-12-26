@@ -20,17 +20,4 @@ describe('Product', () => {
   it('reports no stock availability when stock is zero', () => {
     expect(buildProduct(0).hasStockAvailable()).toBe(false);
   });
-
-  it('decrements stock by one', () => {
-    const product = buildProduct(3);
-    product.decrementStock();
-    expect(product.stock).toBe(2);
-  });
-
-  it('throws when decrementing stock at zero', () => {
-    const product = buildProduct(0);
-    expect(() => product.decrementStock()).toThrow(
-      'Cannot decrement stock below zero',
-    );
-  });
 });

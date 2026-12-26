@@ -51,12 +51,4 @@ export class Product {
   hasStockAvailable(): boolean {
     return this.props.stock > 0;
   }
-
-  decrementStock(): void {
-    if (this.props.stock <= 0) {
-      throw new Error('Cannot decrement stock below zero');
-    }
-    this.props.stock -= 1;
-    this.props.updatedAt = new Date();
-  }
 }

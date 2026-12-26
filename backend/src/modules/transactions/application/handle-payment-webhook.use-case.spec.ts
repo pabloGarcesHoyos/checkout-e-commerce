@@ -42,12 +42,12 @@ const buildProduct = (stock = 5): Product =>
     updatedAt: new Date(),
   });
 
-const buildSignedWebhook = (status: string) => {
+const buildSignedWebhook = (status: string, secret = SECRET) => {
   const data = { transaction: { id: 'gw-1', reference: 'TX-1', status } };
   const timestamp = 1700000000;
   const concatenated = `${data.transaction.id}${data.transaction.status}`;
   const checksum = createHash('sha256')
-    .update(`${concatenated}${timestamp}${SECRET}`)
+    .update(`${concatenated}${timestamp}${secret}`)
     .digest('hex');
   return {
     payload: {
@@ -67,12 +67,14 @@ const buildUseCase = (
   product: Product | null,
 ) => {
   const transactionRepository: ITransactionRepository = {
+    updateIfPending: jest.fn().mockResolvedValue(true),
     save: jest.fn().mockResolvedValue(undefined),
     findById: jest.fn(),
     findByReference: jest.fn().mockResolvedValue(transaction),
     existsByReference: jest.fn(),
   };
   const productRepository: IProductRepository = {
+    decrementStock: jest.fn().mockResolvedValue(true),
     findAll: jest.fn(),
     findById: jest.fn().mockResolvedValue(product),
     save: jest.fn().mockResolvedValue(undefined),
@@ -91,7 +93,7 @@ const buildUseCase = (
     configService,
   );
 
-  return { useCase, transactionRepository, productRepository };
+  return { useCase, transactionRepository, productRepository, configService };
 };
 
 describe('HandlePaymentWebhookUseCase', () => {
@@ -121,74 +123,40 @@ describe('HandlePaymentWebhookUseCase', () => {
     if (result.isOk) {
       expect(result.value.status).toBe('APPROVED');
     }
-    expect(transactionRepository.save).toHaveBeenCalledTimes(1);
-    expect(productRepository.save).toHaveBeenCalledTimes(1);
-    const savedProduct = (productRepository.save as jest.Mock).mock
-      .calls[0][0] as Product;
-    expect(savedProduct.stock).toBe(4);
+    expect(transactionRepository.updateIfPending).toHaveBeenCalledTimes(1);
+    expect(productRepository.decrementStock).toHaveBeenCalledTimes(1);
+    expect(productRepository.decrementStock).toHaveBeenCalledWith('product-1');
   });
 
-  it('does not decrement stock for an approved webhook when the product is already out of stock', async () => {
+  it('leaves stock alone when another request resolved the transaction first', async () => {
     const { useCase, transactionRepository, productRepository } = buildUseCase(
       buildTransaction(),
-      buildProduct(0),
+      buildProduct(5),
     );
-    const webhook = buildSignedWebhook('APPROVED');
+    const resolved = buildTransaction(TransactionStatus.APPROVED);
+    (transactionRepository.updateIfPending as jest.Mock).mockResolvedValue(
+      false,
+    );
+    (transactionRepository.findById as jest.Mock).mockResolvedValue(resolved);
+
+    const result = await useCase.execute(buildSignedWebhook('APPROVED'));
+
+    expect(result.isOk && result.value).toBe(resolved);
+    expect(productRepository.decrementStock).not.toHaveBeenCalled();
+  });
+
+  it('rejects every event when no events secret is configured', async () => {
+    const { useCase, configService, transactionRepository } = buildUseCase(
+      buildTransaction(),
+      buildProduct(5),
+    );
+    (configService.get as jest.Mock).mockReturnValue(undefined);
+    const webhook = buildSignedWebhook('APPROVED', '');
 
     const result = await useCase.execute(webhook);
 
-    expect(result.isOk).toBe(true);
-    expect(transactionRepository.save).toHaveBeenCalledTimes(1);
-    expect(productRepository.save).not.toHaveBeenCalled();
-  });
-
-  it('falls back to an empty events secret when none is configured', async () => {
-    const transaction = buildTransaction();
-    const transactionRepository: ITransactionRepository = {
-      save: jest.fn().mockResolvedValue(undefined),
-      findById: jest.fn(),
-      findByReference: jest.fn().mockResolvedValue(transaction),
-      existsByReference: jest.fn(),
-    };
-    const productRepository: IProductRepository = {
-      findAll: jest.fn(),
-      findById: jest.fn().mockResolvedValue(buildProduct(5)),
-      save: jest.fn().mockResolvedValue(undefined),
-    };
-    const configService = {
-      get: jest.fn().mockReturnValue(undefined),
-    } as unknown as ConfigService;
-    const useCase = new HandlePaymentWebhookUseCase(
-      transactionRepository,
-      new ApplyTransactionResolutionService(
-        transactionRepository,
-        productRepository,
-      ),
-      new IntegritySignatureService(),
-      configService,
-    );
-
-    const data = {
-      transaction: { id: 'gw-1', reference: 'TX-1', status: 'APPROVED' },
-    };
-    const timestamp = 1700000000;
-    const checksum = createHash('sha256')
-      .update(`${data.transaction.id}${data.transaction.status}${timestamp}`)
-      .digest('hex');
-
-    const result = await useCase.execute({
-      payload: {
-        data,
-        timestamp,
-        signature: {
-          properties: ['transaction.id', 'transaction.status'],
-          checksum,
-        },
-      },
-      transactionData: data.transaction,
-    });
-
-    expect(result.isOk).toBe(true);
+    expect(result.isErr && result.error.code).toBe('INVALID_WEBHOOK_SIGNATURE');
+    expect(transactionRepository.updateIfPending).not.toHaveBeenCalled();
   });
 
   it('does not decrement stock for a declined transaction', async () => {
@@ -201,7 +169,7 @@ describe('HandlePaymentWebhookUseCase', () => {
     const result = await useCase.execute(webhook);
 
     expect(result.isOk).toBe(true);
-    expect(productRepository.save).not.toHaveBeenCalled();
+    expect(productRepository.decrementStock).not.toHaveBeenCalled();
   });
 
   it('is idempotent for a duplicate event on an already-processed transaction', async () => {
@@ -214,8 +182,8 @@ describe('HandlePaymentWebhookUseCase', () => {
     const result = await useCase.execute(webhook);
 
     expect(result.isOk).toBe(true);
-    expect(transactionRepository.save).not.toHaveBeenCalled();
-    expect(productRepository.save).not.toHaveBeenCalled();
+    expect(transactionRepository.updateIfPending).not.toHaveBeenCalled();
+    expect(productRepository.decrementStock).not.toHaveBeenCalled();
   });
 
   it('returns TRANSACTION_NOT_FOUND when the reference is unknown', async () => {

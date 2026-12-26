@@ -17,6 +17,7 @@ const buildProduct = (id: string): Product =>
 describe('ListProductsUseCase', () => {
   it('returns all products from the repository', async () => {
     const repository: IProductRepository = {
+      decrementStock: jest.fn().mockResolvedValue(true),
       findAll: jest
         .fn()
         .mockResolvedValue([buildProduct('1'), buildProduct('2')]),

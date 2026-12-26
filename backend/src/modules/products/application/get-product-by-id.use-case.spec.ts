@@ -17,6 +17,7 @@ const buildProduct = (id: string): Product =>
 describe('GetProductByIdUseCase', () => {
   it('returns the product when found', async () => {
     const repository: IProductRepository = {
+      decrementStock: jest.fn().mockResolvedValue(true),
       findAll: jest.fn(),
       findById: jest.fn().mockResolvedValue(buildProduct('1')),
       save: jest.fn(),
@@ -30,6 +31,7 @@ describe('GetProductByIdUseCase', () => {
 
   it('returns PRODUCT_NOT_FOUND when the product does not exist', async () => {
     const repository: IProductRepository = {
+      decrementStock: jest.fn().mockResolvedValue(true),
       findAll: jest.fn(),
       findById: jest.fn().mockResolvedValue(null),
       save: jest.fn(),

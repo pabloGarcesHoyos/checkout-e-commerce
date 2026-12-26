@@ -1,4 +1,4 @@
-import { Repository } from 'typeorm';
+import { MoreThan, Repository } from 'typeorm';
 import { TypeOrmProductRepository } from './typeorm-product.repository';
 import { ProductOrmEntity } from './product.orm-entity';
 import { Product } from '../domain/product';
@@ -22,6 +22,7 @@ describe('TypeOrmProductRepository', () => {
       find: jest.fn(),
       findOne: jest.fn(),
       save: jest.fn(),
+      decrement: jest.fn(),
     } as unknown as jest.Mocked<Repository<ProductOrmEntity>>;
     const repository = new TypeOrmProductRepository(ormRepository);
     return { repository, ormRepository };
@@ -74,4 +75,22 @@ describe('TypeOrmProductRepository', () => {
       expect.objectContaining({ id: 'product-1' }),
     );
   });
+
+  it.each([
+    [1, true],
+    [0, false],
+  ])(
+    'takes one unit only while there is stock (affected: %i)',
+    async (affected, expected) => {
+      const { repository, ormRepository } = buildRepository();
+      (ormRepository.decrement as jest.Mock).mockResolvedValue({ affected });
+
+      expect(await repository.decrementStock('product-1')).toBe(expected);
+      expect(ormRepository.decrement).toHaveBeenCalledWith(
+        { id: 'product-1', stock: MoreThan(0) },
+        'stock',
+        1,
+      );
+    },
+  );
 });

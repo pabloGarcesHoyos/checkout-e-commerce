@@ -17,6 +17,7 @@ const buildTransaction = (): Transaction =>
 describe('GetTransactionUseCase', () => {
   it('returns the transaction when found', async () => {
     const repository: ITransactionRepository = {
+      updateIfPending: jest.fn().mockResolvedValue(true),
       save: jest.fn(),
       findById: jest.fn().mockResolvedValue(buildTransaction()),
       findByReference: jest.fn(),
@@ -31,6 +32,7 @@ describe('GetTransactionUseCase', () => {
 
   it('returns TRANSACTION_NOT_FOUND when missing', async () => {
     const repository: ITransactionRepository = {
+      updateIfPending: jest.fn().mockResolvedValue(true),
       save: jest.fn(),
       findById: jest.fn().mockResolvedValue(null),
       findByReference: jest.fn(),

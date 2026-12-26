@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Transaction } from '../domain/transaction';
 import { ITransactionRepository } from '../domain/transaction.repository';
+import { TransactionStatus } from '../domain/transaction-status';
 import { TransactionOrmEntity } from './transaction.orm-entity';
 import { TransactionMapper } from './transaction.mapper';
 
@@ -15,6 +16,17 @@ export class TypeOrmTransactionRepository implements ITransactionRepository {
 
   async save(transaction: Transaction): Promise<void> {
     await this.repository.save(TransactionMapper.toOrm(transaction));
+  }
+
+  async updateIfPending(transaction: Transaction): Promise<boolean> {
+    const result = await this.repository.update(
+      { id: transaction.id, status: TransactionStatus.PENDING },
+      {
+        status: transaction.status,
+        gatewayTransactionId: transaction.gatewayTransactionId,
+      },
+    );
+    return result.affected === 1;
   }
 
   async findById(id: string): Promise<Transaction | null> {

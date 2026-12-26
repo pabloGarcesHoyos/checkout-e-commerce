@@ -11,6 +11,10 @@ import type { IProductRepository } from '../../products/domain/product.repositor
  * transaction and, on approval, decrements product stock. Shared by the
  * webhook handler and the reconciliation use case so the status-transition
  * and stock-decrement rules live in exactly one place.
+ *
+ * The webhook and the frontend polling can resolve the same transaction at the
+ * same time, so the PENDING check that counts is the one the database makes in
+ * updateIfPending: only the request that wins it decrements stock.
  */
 @Injectable()
 export class ApplyTransactionResolutionService {
@@ -31,16 +35,15 @@ export class ApplyTransactionResolutionService {
     }
 
     transaction.applyGatewayStatus(newStatus, gatewayTransactionId);
-    await this.transactionRepository.save(transaction);
+    const applied =
+      await this.transactionRepository.updateIfPending(transaction);
+    if (!applied) {
+      const current = await this.transactionRepository.findById(transaction.id);
+      return current ?? transaction;
+    }
 
     if (newStatus === TransactionStatus.APPROVED) {
-      const product = await this.productRepository.findById(
-        transaction.productId,
-      );
-      if (product && product.hasStockAvailable()) {
-        product.decrementStock();
-        await this.productRepository.save(product);
-      }
+      await this.productRepository.decrementStock(transaction.productId);
     }
 
     return transaction;

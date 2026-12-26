@@ -28,6 +28,7 @@ describe('TypeOrmTransactionRepository', () => {
       findOne: jest.fn(),
       save: jest.fn(),
       count: jest.fn(),
+      update: jest.fn(),
     } as unknown as jest.Mocked<Repository<TransactionOrmEntity>>;
     return {
       repository: new TypeOrmTransactionRepository(ormRepository),
@@ -93,4 +94,32 @@ describe('TypeOrmTransactionRepository', () => {
 
     expect(await repository.existsByReference('TX-missing')).toBe(false);
   });
+
+  it.each([
+    [1, true],
+    [0, false],
+  ])(
+    'updates only a row that is still pending (affected: %i)',
+    async (affected, expected) => {
+      const { repository, ormRepository } = buildRepository();
+      (ormRepository.update as jest.Mock).mockResolvedValue({ affected });
+      const transaction = Transaction.create({
+        id: 'tx-1',
+        productId: 'product-1',
+        customerId: 'customer-1',
+        deliveryId: 'delivery-1',
+        reference: 'TX-1',
+        productAmountCents: 9999,
+        baseFeeCents: 500,
+        deliveryFeeCents: 800,
+      });
+      transaction.applyGatewayStatus(TransactionStatus.APPROVED, 'gw-1');
+
+      expect(await repository.updateIfPending(transaction)).toBe(expected);
+      expect(ormRepository.update).toHaveBeenCalledWith(
+        { id: 'tx-1', status: TransactionStatus.PENDING },
+        { status: TransactionStatus.APPROVED, gatewayTransactionId: 'gw-1' },
+      );
+    },
+  );
 });

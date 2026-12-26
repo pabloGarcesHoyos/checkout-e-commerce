@@ -40,9 +40,12 @@ export class HandlePaymentWebhookUseCase {
   async execute(
     command: HandlePaymentWebhookCommand,
   ): Promise<Result<Transaction, DomainError>> {
-    const secret =
-      this.configService.get<string>('PAYMENT_GATEWAY_EVENTS_SECRET') ?? '';
+    const secret = this.configService.get<string>(
+      'PAYMENT_GATEWAY_EVENTS_SECRET',
+    );
+    /* Without a secret anyone could compute a valid checksum. */
     const signatureValid =
+      !!secret &&
       this.integritySignatureService.verifyWebhookSignature(
         command.payload,
         secret,

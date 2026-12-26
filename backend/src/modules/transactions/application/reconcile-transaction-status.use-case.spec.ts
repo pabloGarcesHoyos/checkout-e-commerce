@@ -50,12 +50,14 @@ const buildUseCase = (
   product: Product | null,
 ) => {
   const transactionRepository: ITransactionRepository = {
+    updateIfPending: jest.fn().mockResolvedValue(true),
     save: jest.fn().mockResolvedValue(undefined),
     findById: jest.fn().mockResolvedValue(transaction),
     findByReference: jest.fn(),
     existsByReference: jest.fn(),
   };
   const productRepository: IProductRepository = {
+    decrementStock: jest.fn().mockResolvedValue(true),
     findAll: jest.fn(),
     findById: jest.fn().mockResolvedValue(product),
     save: jest.fn().mockResolvedValue(undefined),
@@ -132,7 +134,7 @@ describe('ReconcileTransactionStatusUseCase', () => {
     if (result.isOk) {
       expect(result.value.status).toBe('PENDING');
     }
-    expect(transactionRepository.save).not.toHaveBeenCalled();
+    expect(transactionRepository.updateIfPending).not.toHaveBeenCalled();
   });
 
   it('resolves an approved transaction and decrements stock, reusing the shared resolution logic', async () => {
@@ -155,11 +157,9 @@ describe('ReconcileTransactionStatusUseCase', () => {
     if (result.isOk) {
       expect(result.value.status).toBe('APPROVED');
     }
-    expect(transactionRepository.save).toHaveBeenCalledTimes(1);
-    expect(productRepository.save).toHaveBeenCalledTimes(1);
-    const savedProduct = (productRepository.save as jest.Mock).mock
-      .calls[0][0] as Product;
-    expect(savedProduct.stock).toBe(4);
+    expect(transactionRepository.updateIfPending).toHaveBeenCalledTimes(1);
+    expect(productRepository.decrementStock).toHaveBeenCalledTimes(1);
+    expect(productRepository.decrementStock).toHaveBeenCalledWith('product-1');
   });
 
   it('leaves the transaction pending when the gateway lookup fails', async () => {
@@ -177,6 +177,6 @@ describe('ReconcileTransactionStatusUseCase', () => {
     if (result.isOk) {
       expect(result.value.status).toBe('PENDING');
     }
-    expect(transactionRepository.save).not.toHaveBeenCalled();
+    expect(transactionRepository.updateIfPending).not.toHaveBeenCalled();
   });
 });
